@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Entry & Exit System</title>
+<style>
+:root{--bg:#f5f0ff;--card:#fff;--tx:#2d2640;--pr:#7c3aed;--pr2:#6d28d9;--bd:#e9defe;--mut:#7a7390}
+body.dark{--bg:#171326;--card:#241d3a;--tx:#efeaff;--bd:#3b3160;--mut:#a79fc4}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,sans-serif;background:var(--bg);color:var(--tx)}
+.card{background:var(--card);border-radius:16px;padding:14px;box-shadow:0 1px 6px #0001;animation:in .3s}
+@keyframes in{from{opacity:0;transform:translateY(8px)}to{opacity:1}}
+input,select{width:100%;padding:10px;margin:5px 0;border:1px solid var(--bd);border-radius:10px;background:var(--card);color:var(--tx);font-size:15px}
+button{background:var(--pr);color:#fff;border:0;border-radius:10px;padding:10px 16px;font-size:15px;cursor:pointer}
+button:hover{background:var(--pr2)}button.ghost{background:transparent;color:#fff;text-align:left;width:100%;margin:2px 0}
+nav{background:var(--pr2);padding:10px;display:flex;gap:6px;overflow-x:auto;position:sticky;top:0}
+nav button{white-space:nowrap;background:#ffffff22}nav button.on{background:#fff;color:var(--pr2)}
+main{padding:14px;max-width:900px;margin:auto}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin-bottom:12px}
+.big{font-size:28px;font-weight:700;color:var(--pr)}.sm{font-size:12px;color:var(--mut)}
+table{width:100%;border-collapse:collapse;font-size:13px}th,td{text-align:left;padding:7px;border-top:1px solid var(--bd)}
+.wrap{overflow-x:auto}.in{color:#16a34a}.ex{color:var(--mut)}.msg{margin:8px 0;font-size:14px}.ok{color:#16a34a}.er{color:#dc2626}
+.bars{display:flex;align-items:flex-end;gap:8px;height:120px}.bars div{flex:1;text-align:center;font-size:11px}.bars i{display:block;background:var(--pr);border-radius:6px 6px 0 0;min-height:2px}
+.login{max-width:340px;margin:12vh auto}
+</style></head><body>
+<div id="app"></div>
+<script>
+const $=s=>document.querySelector(s);
+const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}};
+const save=(k,v)=>localStorage.setItem(k,JSON.stringify(v));
+let users=load('users',[{name:'Admin',email:'admin',password:'admin123',role:'admin'}]);
+let entries=load('entries',[]);let blk=load('blk',[]);
+let me=load('me',null);let tab='Dashboard';let msg=null;let flt={q:'',st:''};
+if(load('dark',false))document.body.classList.add('dark');
+const pad=n=>String(n).padStart(2,'0');
+const fmt=d=>{d=new Date(d);return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`};
+const mins=e=>Math.round(((e.exit?new Date(e.exit):new Date())-new Date(e.entry))/60000);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const say=(t,ok)=>{msg={t,ok};render()};
+const same=(a,b)=>new Date(a).toDateString()===new Date(b).toDateString();
+
+function login(){const u=users.find(x=>x.email===$('#e').value.trim()&&x.password===$('#p').value);
+ if(!u)return say('Invalid login');me={name:u.name,email:u.email,role:u.role};save('me',me);msg=null;render()}
+function logout(){me=null;save('me',null);render()}
+function addEntry(){const f=id=>$('#'+id).value.trim();
+ if(!f('n')||!/^\d{10,15}$/.test(f('m'))||!f('pu'))return say('Name, valid mobile (10-15 digits) and purpose are required');
+ if(blk.includes(f('m')))return say('Visitor is blacklisted');
+ if(entries.some(e=>e.mobile===f('m')&&!e.exit))return say('This person is already inside');
+ const id='ENT-'+pad(entries.length+1).padStart(6,'0');
+ entries.push({id,name:f('n'),mobile:f('m'),type:$('#t').value,dept:f('d'),purpose:f('pu'),vehicle:f('v'),entry:new Date().toISOString(),exit:null,by:me.name});
+ save('entries',entries);tab='Dashboard';say('Entry registered: '+id,1)}
+function doExit(){const q=$('#q').value.trim().toLowerCase();if(!q)return say('Enter Entry ID, name or mobile');
+ const m=entries.filter(e=>!e.exit&&(e.id.toLowerCase()===q||e.mobile===q||e.name.toLowerCase().includes(q)));
+ if(!m.length)return say('No active entry found (invalid or already exited)');
+ if(m.length>1)return say('Several matches: '+m.map(e=>e.id+' '+e.name).join(', ')+'. Use Entry ID');
+ if(!confirm('Record exit for '+m[0].name+'?'))return;
+ m[0].exit=new Date().toISOString();save('entries',entries);say(`${m[0].name} (${m[0].id}) exited after ${mins(m[0])} min`,1)}
+function csv(){const h=['id','name','mobile','type','dept','purpose','vehicle','entry','exit'];
+ const rows=filtered().map(e=>h.map(k=>'"'+String(e[k]??'').replace(/"/g,'""')+'"').join(','));
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([[h.join(','),...rows].join('\n')],{type:'text/csv'}));a.download='report.csv';a.click()}
+function filtered(){return entries.filter(e=>(!flt.st||(flt.st==='IN'?!e.exit:!!e.exit))&&(!flt.q||(e.id+e.name+e.mobile).toLowerCase().includes(flt.q.toLowerCase()))).reverse()}
+function addUser(){const n=$('#un').value.trim(),em=$('#ue').value.trim(),p=$('#up').value;
+ if(!n||!em||p.length<6)return say('Name, username and 6+ char password required');
+ if(users.some(u=>u.email===em))return say('Username exists');users.push({name:n,email:em,password:p,role:$('#ur').value});save('users',users);say('User created',1)}
+function chPw(){const u=users.find(x=>x.email===me.email);if(u.password!==$('#cp').value)return say('Current password wrong');
+ if($('#np').value.length<6)return say('Min 6 characters');u.password=$('#np').value;save('users',users);say('Password changed',1)}
+function toggleBlk(m){if(!m)return;blk=blk.includes(m)?blk.filter(x=>x!==m):[...blk,m];save('blk',blk);say(blk.includes(m)?'Blacklisted '+m:'Removed from blacklist',1)}
+function wipe(){if(confirm('Delete ALL entries?')){entries=[];save('entries',entries);render()}}
+function go(t){tab=t;msg=null;render()}
+function table(rows,cols){return rows.length?`<div class="wrap"><table><tr>${cols.map(c=>`<th>${c[0]}</th>`).join('')}</tr>${rows.map(r=>`<tr>${cols.map(c=>`<td>${c[1](r)}</td>`).join('')}</tr>`).join('')}</table></div>`:'<p class="sm" style="text-align:center;padding:20px">No records yet.</p>'}
+const cols=[['ID',e=>e.id],['Name',e=>esc(e.name)],['Mobile',e=>e.mobile],['Type',e=>e.type],['Dept',e=>esc(e.dept)||'—'],['In',e=>fmt(e.entry)],['Out',e=>e.exit?fmt(e.exit):'—'],['Min',e=>mins(e)],['Status',e=>e.exit?'<span class="ex">EXITED</span>':'<b class="in">INSIDE</b>']];
+const M=()=>msg?`<div class="msg ${msg.ok?'ok':'er'}">${esc(msg.t)}</div>`:'';
+
+function view(){
+ if(tab==='Dashboard'){const now=new Date(),t=entries.filter(e=>same(e.entry,now)),inside=entries.filter(e=>!e.exit),done=entries.filter(e=>e.exit);
+  const mo=entries.filter(e=>new Date(e.entry).getMonth()===now.getMonth()&&new Date(e.entry).getFullYear()===now.getFullYear());
+  const avg=done.length?Math.round(done.reduce((s,e)=>s+mins(e),0)/done.length):0;
+  const pend=inside.filter(e=>mins(e)>480).length;
+  const st=[['Today',t.length],['Inside now',inside.length],['Exited today',done.filter(e=>same(e.exit,now)).length],['Pending 8h+',pend],['This month',mo.length],['Avg minutes',avg]];
+  const days=[...Array(7)].map((_,i)=>{const d=new Date();d.setDate(d.getDate()-6+i);return[d.getDate()+'/'+(d.getMonth()+1),entries.filter(e=>same(e.entry,d)).length]});const mx=Math.max(1,...days.map(d=>d[1]));
+  return M()+`<div class="grid">${st.map(s=>`<div class="card"><div class="sm">${s[0]}</div><div class="big">${s[1]}</div></div>`).join('')}</div>
+  <div class="card"><b>Last 7 days</b><div class="bars">${days.map(d=>`<div>${d[1]}<i style="height:${d[1]/mx*90}px"></i>${d[0]}</div>`).join('')}</div></div>
+  <div class="card" style="margin-top:12px"><b>Recent activity</b>${table(entries.slice(-8).reverse(),cols)}</div>`}
+ if(tab==='Entry')return `<div class="card"><h3>New entry</h3><input id="n" placeholder="Full name *"><input id="m" placeholder="Mobile *" inputmode="numeric"><select id="t"><option>Visitor</option><option>Student</option><option>Staff</option><option>Vendor</option><option>Guest</option></select><input id="d" placeholder="Department"><input id="pu" placeholder="Purpose of visit *"><input id="v" placeholder="Vehicle number (optional)">${M()}<button onclick="addEntry()">Register entry</button></div>`;
+ if(tab==='Exit')return `<div class="card"><h3>Record exit</h3><input id="q" placeholder="Entry ID, name or mobile">${M()}<button onclick="doExit()">Mark exited</button></div>`;
+ if(tab==='Records')return `<div class="card"><input placeholder="Search name / mobile / ID" value="${esc(flt.q)}" oninput="flt.q=this.value;render(1)"><select onchange="flt.st=this.value;render(1)"><option value="">All</option><option value="IN" ${flt.st==='IN'?'selected':''}>Inside</option><option value="OUT" ${flt.st==='OUT'?'selected':''}>Exited</option></select>
+  <button onclick="csv()">Download CSV</button> <button onclick="print()">Print</button>${table(filtered(),cols)}</div>`;
+ if(tab==='Profile')return `<div class="card"><h3>Change password</h3><input id="cp" type="password" placeholder="Current"><input id="np" type="password" placeholder="New (6+ chars)">${M()}<button onclick="chPw()">Update</button></div>`;
+ if(tab==='Admin')return `<div class="card"><h3>Create user</h3><input id="un" placeholder="Name"><input id="ue" placeholder="Username"><input id="up" type="password" placeholder="Password"><select id="ur"><option value="staff">Staff</option><option value="admin">Admin</option></select>${M()}<button onclick="addUser()">Create</button>
+  ${table(users,[['Name',u=>esc(u.name)],['Username',u=>esc(u.email)],['Role',u=>u.role]])}</div>
+  <div class="card" style="margin-top:12px"><h3>Blacklist</h3><input id="bm" placeholder="Mobile number"><button onclick="toggleBlk($('#bm').value.trim())">Add / remove</button><p class="sm">Blacklisted: ${blk.join(', ')||'none'}</p><button style="background:#dc2626" onclick="wipe()">Delete all entries</button></div>`}
+
+function render(keep){
+ if(!me){$('#app').innerHTML=`<div class="card login"><h2 style="color:var(--pr)">Entry & Exit System</h2><input id="e" placeholder="Username"><input id="p" type="password" placeholder="Password" onkeydown="if(event.key==='Enter')login()">${M()}<button onclick="login()" style="width:100%">Sign in</button><p class="sm">First login: admin / admin123 (change it in Profile)</p></div>`;return}
+ const tabs=['Dashboard','Entry','Exit','Records','Profile',...(me.role==='admin'?['Admin']:[])];
+ $('#app').innerHTML=`<nav>${tabs.map(t=>`<button class="${t===tab?'on':''}" onclick="go('${t}')">${t}</button>`).join('')}<button onclick="document.body.classList.toggle('dark');save('dark',document.body.classList.contains('dark'))">Dark</button><button onclick="logout()">Logout</button></nav><main>${view()}</main>`;
+ if(keep){const i=document.querySelector('main input');if(i){i.focus();i.setSelectionRange(99,99)}}}
+render();setInterval(()=>{if(me&&tab==='Dashboard')render()},15000);
+</script></body></html>
